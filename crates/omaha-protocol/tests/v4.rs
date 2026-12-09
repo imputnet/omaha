@@ -61,6 +61,29 @@ fn decodes_chromium_request_without_identifiers() {
         !format!("{r:?}").contains("2c7b5a6e"),
         "identifiers leaked into the model"
     );
+    assert!(app.attributes.is_empty(), "{:?}", app.attributes);
+}
+
+/// A component's installer attributes, which Chromium's
+/// `ProtocolSerializerJSON::Serialize` sets as members of its app.
+#[test]
+fn decodes_installer_attributes() {
+    let r = v4::decode_request(
+        br#"{"request":{"protocol":"4.0","apps":[{
+            "appid":"oimompecagnajdejgnnjijobebaeigek","version":"0.0.0.0",
+            "_consent":"1","_empty":"","_number":7,"_bad-name":"x","_":"x",
+            "installdate":6850,"updatecheck":{}
+        }]}}"#,
+        &Limits::default(),
+    )
+    .unwrap();
+    let attributes: Vec<(&str, &str)> = r.apps[0]
+        .attributes
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(attributes, [("_consent", "1"), ("_empty", "")]);
+    assert_eq!(r.apps[0].updatecheck, Some(UpdateCheck::default()));
 }
 
 fn sample_request() -> Request {
@@ -86,6 +109,10 @@ fn sample_request() -> Request {
             text: "a=1&b=2".into(),
         },
     ];
+    app.attributes
+        .insert(AttributeName::new("_tag").unwrap(), "canary".into());
+    app.attributes
+        .insert(AttributeName::new("_empty").unwrap(), String::new());
     Request {
         protocol: Protocol::V4,
         client: Client {
@@ -366,6 +393,26 @@ fn rejects_bad_requests() {
             &small
         ),
         Err(DecodeError::FieldTooLong("appid"))
+    );
+
+    let attributes = Limits {
+        max_string_len: 8,
+        max_list_len: 1,
+        ..Limits::default()
+    };
+    assert_eq!(
+        v4::decode_request(
+            br#"{"request":{"protocol":"4.0","apps":[{"appid":"a","_a":"1","_b":"2"}]}}"#,
+            &attributes
+        ),
+        Err(DecodeError::FieldTooLong("attributes"))
+    );
+    assert_eq!(
+        v4::decode_request(
+            br#"{"request":{"protocol":"4.0","apps":[{"appid":"a","_a":"123456789"}]}}"#,
+            &attributes
+        ),
+        Err(DecodeError::FieldTooLong("attributes"))
     );
 }
 
