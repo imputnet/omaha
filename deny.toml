@@ -3,6 +3,13 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+# object_store depends on both unconditionally and has chrono in its public
+# api. upstream drops them in its next breaking release; remove these once
+# we're on it: https://github.com/apache/arrow-rs-object-store/issues/909
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, only reachable through object_store" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained, only reachable through object_store" },
+]
 
 [licenses]
 allow = ["Apache-2.0", "MIT", "ISC", "BSD-3-Clause", "Unicode-3.0"]
