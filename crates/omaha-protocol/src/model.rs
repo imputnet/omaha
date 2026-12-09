@@ -145,6 +145,10 @@ pub struct App {
     pub updatecheck: Option<UpdateCheck>,
     /// Requests for app-specific data, such as installer data.
     pub data: Vec<DataRequest>,
+    /// Application-specific `_`-prefixed string members, such as the
+    /// installer attributes a Chromium component sends. Members whose name
+    /// [`AttributeName`] refuses are left out.
+    pub attributes: BTreeMap<AttributeName, String>,
     /// Reports from a ping-back.
     pub events: Vec<Event>,
     /// The client's `ping` for user counting, if it sent one. Only decoded
@@ -213,6 +217,7 @@ impl App {
             cached: Vec::new(),
             updatecheck: None,
             data: Vec::new(),
+            attributes: BTreeMap::new(),
             events: Vec::new(),
             ping: None,
         }

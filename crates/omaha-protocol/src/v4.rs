@@ -6,6 +6,7 @@ use crate::validate::{EncodeError, is_http_url, validate};
 use crate::{AppId, Sha256, Version};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 /// Prefix of every JSON response, so it can't be run as a script.
 pub const SAFE_JSON_PREFIX: &str = ")]}'\n";
@@ -92,6 +93,9 @@ struct WireApp {
     #[cfg(feature = "activity")]
     #[serde(default)]
     ping: Option<WirePing>,
+    /// Every other member, for the `_`-prefixed attributes among them.
+    #[serde(flatten)]
+    rest: Map<String, Value>,
 }
 
 #[cfg(feature = "activity")]
@@ -438,6 +442,7 @@ fn decode_app(a: WireApp, limits: &Limits) -> Result<App, DecodeError> {
         cached,
         updatecheck,
         data,
+        attributes: decode_attributes(a.rest, limits)?,
         events: limits
             .list("events", a.events)?
             .iter()
@@ -451,6 +456,33 @@ fn decode_app(a: WireApp, limits: &Limits) -> Result<App, DecodeError> {
         #[cfg(not(feature = "activity"))]
         ping: None,
     })
+}
+
+/// The `_`-prefixed string members of an app, which Chromium's installer
+/// attributes are. Other members it doesn't know are dropped.
+fn decode_attributes(
+    members: Map<String, Value>,
+    limits: &Limits,
+) -> Result<BTreeMap<AttributeName, String>, DecodeError> {
+    let mut attributes = BTreeMap::new();
+
+    for (name, value) in members {
+        let (Some(name), Value::String(value)) = (AttributeName::new(name), value) else {
+            continue;
+        };
+
+        if value.len() > limits.max_string_len {
+            return Err(DecodeError::FieldTooLong("attributes"));
+        }
+
+        attributes.insert(name, value);
+
+        if attributes.len() > limits.max_list_len {
+            return Err(DecodeError::FieldTooLong("attributes"));
+        }
+    }
+
+    Ok(attributes)
 }
 
 fn hash_object(h: &Sha256) -> Value {
@@ -874,6 +906,10 @@ pub fn encode_request(request: &Request, ids: Option<&RequestIds>) -> Result<Vec
                     })
                     .collect::<Vec<_>>();
                 am.insert("data".into(), data.into());
+            }
+
+            for (name, value) in &a.attributes {
+                am.insert(name.as_str().into(), value.as_str().into());
             }
 
             if !a.events.is_empty() {
